@@ -27,20 +27,38 @@ export function App() {
       </div>
     );
 
+  const role = me.workspaces.find((w) => w.id === workspace)?.role;
+
   return (
     <div className="shell">
-      <header>
-        <strong>Switchboard</strong>
-        <select value={workspace ?? ''} onChange={(e) => setWorkspace(e.target.value)}>
-          {me.workspaces.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.id} ({w.role})
-            </option>
-          ))}
-        </select>
+      <header className="topbar">
+        <span className="brand">
+          <span className="logo" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 5h10M3 8h7M3 11h4" /></svg>
+          </span>
+          <span className="label">Switchboard</span>
+        </span>
+        <span className="divider" aria-hidden="true" />
+        <label className="ws-select">
+          <span className="sr-only">Workspace</span>
+          <select value={workspace ?? ''} onChange={(e) => setWorkspace(e.target.value)}>
+            {me.workspaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.id} · {w.role}
+              </option>
+            ))}
+          </select>
+          <svg className="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
+        </label>
         <span className="spacer" />
-        <span className="muted">{me.name}</span>
-        <button onClick={() => api.logout().then(() => location.reload())}>Sign out</button>
+        <span className="me-block">
+          <span className="avatar me sm" aria-hidden="true">{initials(me.name)}</span>
+          <span className="who">
+            <span className="name">{me.name}</span>
+            {role && <span className="role">{role}</span>}
+          </span>
+        </span>
+        <button className="btn subtle sm" onClick={() => api.logout().then(() => location.reload())}>Sign out</button>
       </header>
       {workspace ? <Inbox key={workspace} workspace={workspace} me={me} /> : <div className="center">You are not a member of any workspace.</div>}
     </div>
@@ -112,34 +130,47 @@ function Inbox({ workspace, me }: { workspace: string; me: Me }) {
   return (
     <div className="inbox">
       <aside>
-        <div className="toolbar">
-          {(['open', 'closed', ''] as const).map((f) => (
-            <button key={f || 'all'} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
-              {f || 'all'}
-            </button>
-          ))}
-          <span className={'dot ' + (connected ? 'on' : 'off')} title={connected ? 'live' : 'reconnecting'} />
+        <div className="list-head">
+          <div className="title-row">
+            <span className="list-title">Inbox</span>
+            <span className={'live ' + (connected ? 'on' : 'off')} role="status">
+              <span className="dot" aria-hidden="true" />
+              {connected ? 'Live' : 'Reconnecting…'}
+            </span>
+          </div>
+          <div className="segmented" role="group" aria-label="Filter conversations">
+            {(['open', 'closed', ''] as const).map((f) => (
+              <button key={f || 'all'} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {f === 'open' ? 'Open' : f === 'closed' ? 'Closed' : 'All'}
+              </button>
+            ))}
+          </div>
         </div>
         <ul className="list">
           {rows.map((r) => (
-            <li key={r.contact} className={r.contact === selected ? 'selected' : ''} onClick={() => setSelected(r.contact)}>
-              <div className="row1">
-                <span>{r.contact}</span>
-                <small className="muted">{new Date(r.lastActivityAt).toLocaleTimeString()}</small>
-              </div>
-              <div className="row2 muted">{r.lastText || '—'}</div>
-              <div className="row3">
-                {r.assignee ? <span className="tag">{r.assignee === me.sub ? 'you' : r.assignee}</span> : <span className="tag free">unassigned</span>}
-                {r.status === 'closed' && <span className="tag">closed</span>}
-              </div>
+            <li key={r.contact}>
+              <button className={'row' + (r.status === 'closed' ? ' closed' : '')} aria-current={r.contact === selected} onClick={() => setSelected(r.contact)}>
+                <ContactAvatar />
+                <span className="body">
+                  <span className="line1">
+                    <span className="contact">{r.contact}</span>
+                    <span className="time">{formatTime(r.lastActivityAt)}</span>
+                  </span>
+                  <span className="preview">{r.lastText || '—'}</span>
+                  <span className="pills">
+                    <AssigneePill assignee={r.assignee} me={me} />
+                    {r.status === 'closed' && <span className="pill">Closed</span>}
+                  </span>
+                </span>
+              </button>
             </li>
           ))}
-          {rows.length === 0 && <li className="muted empty">No conversations.</li>}
+          {rows.length === 0 && <li className="empty">No conversations.</li>}
         </ul>
         {next && <button className="more" onClick={loadMore}>Load more</button>}
       </aside>
       <main>
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error" role="alert">{error}</div>}
         {!selected && <div className="center muted">Pick a conversation.</div>}
         {selected && thread && (
           <ThreadView
@@ -189,26 +220,39 @@ function ThreadView(p: {
   return (
     <div className="thread">
       <div className="thread-head">
-        <strong>{thread.contact}</strong>
-        <span className="muted">
-          {thread.assignee ? `held by ${mine ? 'you' : thread.assignee}` : 'unassigned'} · {thread.status}
-        </span>
+        <ContactAvatar size="lg" />
+        <div className="ident">
+          <span className="title">{thread.contact}</span>
+          <span className="sub">
+            <AssigneePill assignee={thread.assignee} me={me} long />
+            {thread.status === 'open' ? (
+              <span className="pill success"><span className="dot" aria-hidden="true" />Open</span>
+            ) : (
+              <span className="pill"><span className="dot" aria-hidden="true" />Closed</span>
+            )}
+          </span>
+        </div>
         <span className="spacer" />
-        {!thread.assignee && <button onClick={p.onClaim}>Claim</button>}
-        {thread.assignee && (mine || p.isAdmin) && <button onClick={p.onRelease}>Release</button>}
-        {thread.status === 'open' ? <button onClick={() => p.onStatus('closed')}>Close</button> : <button onClick={() => p.onStatus('open')}>Reopen</button>}
+        <div className="actions">
+          {!thread.assignee && <button className="btn primary" onClick={p.onClaim}>Claim</button>}
+          {thread.assignee && (mine || p.isAdmin) && <button className="btn subtle" onClick={p.onRelease}>Release</button>}
+          {thread.status === 'open' ? <button className="btn" onClick={() => p.onStatus('closed')}>Close</button> : <button className="btn primary" onClick={() => p.onStatus('open')}>Reopen</button>}
+        </div>
       </div>
       <div className="messages">
-        {thread.messages.map((m) => (
-          <div key={m.direction + m.id} className={'bubble ' + m.direction}>
-            <div>{m.text}</div>
-            <small className="muted">
-              {new Date(m.at).toLocaleTimeString()}
-              {m.direction === 'out' && <> · <span className={'status ' + m.status}>{m.status}</span>{m.author ? ' · ' + (m.author === me.sub ? 'you' : m.author) : ''}</>}
-            </small>
-          </div>
-        ))}
-        <div ref={end} />
+        <div className="messages-inner">
+          {thread.messages.map((m) => (
+            <div key={m.direction + m.id} className={'msg ' + m.direction}>
+              <div className="bubble">{m.text}</div>
+              <div className="meta">
+                <time dateTime={m.at}>{formatTime(m.at)}</time>
+                {m.direction === 'out' && m.status && <StatusPill status={m.status} />}
+                {m.direction === 'out' && m.author && <span>{m.author === me.sub ? 'You' : m.author}</span>}
+              </div>
+            </div>
+          ))}
+          <div ref={end} />
+        </div>
       </div>
       <form
         className="composer"
@@ -217,19 +261,75 @@ function ThreadView(p: {
           send();
         }}
       >
-        <textarea
-          value={text}
-          placeholder={thread.assignee && !mine ? `${thread.assignee} holds this conversation` : 'Write a reply…'}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <button className="primary" disabled={sending || !text.trim()}>Send</button>
+        <div className="composer-box">
+          <textarea
+            aria-label={'Reply to ' + thread.contact}
+            value={text}
+            placeholder={thread.assignee && !mine ? `${thread.assignee} holds this conversation` : 'Write a reply…'}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          <button className="btn primary" disabled={sending || !text.trim()}>Send</button>
+        </div>
+        <div className="composer-hint">
+          <kbd>Enter</kbd> to send · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
+        </div>
       </form>
     </div>
   );
+}
+
+// ---- presentational helpers (no state, no side effects) ----
+
+// Initials from a real name: first letter of the first and last word.
+function initials(name: string) {
+  const words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  const first = words[0][0];
+  const last = words.length > 1 ? words[words.length - 1][0] : '';
+  return (first + last).toUpperCase();
+}
+
+// Contacts are phone numbers with no name, so they get a neutral person glyph rather than invented initials.
+function ContactAvatar({ size }: { size?: 'lg' }) {
+  return (
+    <span className={'avatar' + (size ? ' ' + size : '')} aria-hidden="true">
+      <svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="5.5" r="2.75" /><path d="M2.75 13.5c.6-2.6 2.75-4 5.25-4s4.65 1.4 5.25 4z" /></svg>
+    </span>
+  );
+}
+
+function AssigneePill({ assignee, me, long }: { assignee: string | null; me: Me; long?: boolean }) {
+  if (!assignee) return <span className="pill outline">Unassigned</span>;
+  if (assignee === me.sub) return <span className="pill accent">{long ? 'Held by you' : 'You'}</span>;
+  return <span className="pill" title={'Held by ' + assignee}>{long ? 'Held by ' + assignee : assignee}</span>;
+}
+
+const STATUS_STYLE: Record<string, { label: string; tone: string }> = {
+  queued: { label: 'Queued', tone: 'warning' },
+  sent: { label: 'Sent', tone: '' },
+  delivered: { label: 'Delivered', tone: 'success' },
+  failed: { label: 'Failed', tone: 'danger' },
+};
+
+// Shows exactly the status the server reported.
+function StatusPill({ status }: { status: string }) {
+  const s = STATUS_STYLE[status] ?? { label: status, tone: '' };
+  return <span className={'pill ' + s.tone}>{s.label}</span>;
+}
+
+// Time for today, short date otherwise.
+function formatTime(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  return sameDay
+    ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
