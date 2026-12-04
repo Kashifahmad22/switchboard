@@ -28,7 +28,25 @@ npm run check:full                       # levels 1, 2, 3, 5 → CHECK_REPORT.js
 ```
 
 On Windows the check cannot `kill -9` a process group (it uses `process.kill(-pid)`),
-so run levels 2 and 3 from Linux, WSL, the devcontainer, or a `node:22` container.
+so run levels 2 and 3 from Linux, WSL, the devcontainer, or a `node:22` container. The final
+`CHECK_REPORT.json` came from this, run from the repository root with the services up and the
+dev server stopped. The IdP must be reachable as `localhost:4020` inside the container (its
+discovery document names that host), so save this TCP forwarder outside the repo as `fwd.js`:
+
+```js
+const net = require('net');
+for (const p of process.argv.slice(2).map(Number))
+  net.createServer((c) => { const u = net.connect(p, 'host.docker.internal'); c.pipe(u).pipe(c);
+    u.on('error', () => c.destroy()); c.on('error', () => u.destroy()); }).listen(p, '127.0.0.1');
+```
+
+```
+docker run --rm -v "$PWD:/src:ro" -v "/path/to/fwd.js:/fwd.js:ro" -p 4000:4000 \
+  -e MONGO_URL=mongodb://host.docker.internal:27017/switchboard \
+  -e REDIS_URL=redis://host.docker.internal:6379 \
+  -e PIGEON_URL=http://host.docker.internal:4010 \
+  node:22 sh -c "node /fwd.js 4020 & mkdir /app && cd /src && tar --exclude=node_modules -cf - . | tar -xf - -C /app && cd /app && npm run scaffold:install && node harness/check.js --full"
+```
 
 ## Layout
 

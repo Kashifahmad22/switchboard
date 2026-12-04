@@ -170,7 +170,11 @@ function ThreadView(p: {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [thread.messages.length]);
+  // Braces matter: an effect may only return a cleanup function, and some
+  // browsers return a Promise from scrollIntoView.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [thread.messages.length]);
   const mine = thread.assignee === me.sub;
 
   const send = async () => {

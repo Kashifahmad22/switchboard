@@ -26,6 +26,14 @@
   in Redis (8 h) behind an opaque httpOnly SameSite=Lax cookie. Roles come from the `workspaces` claim
   at login time.
 
+- **Tenant isolation:** every stored `_id` and every query is scoped by `workspace`. The
+  workspace on a webhook must be one we hold a Pigeon key for, otherwise it is ignored with 2xx.
+  `/api/*` and `/ws` check the session's `workspaces` claim on every request (401 without a
+  session, 403 for a non-member). The socket filters frames by workspace before sending.
+- **Crash recovery and failover** come from the same two rules: nothing is acknowledged before it is
+  in MongoDB, and send work is held by a lease, not by a process. A restarted copy, or any other
+  copy, picks up expired leases; MongoDB and Redis hold all shared state, the server keeps none.
+
 ## What I cut
 Encrypted notes, Elasticsearch search, billing. The product and the five check levels came first.
 
@@ -39,10 +47,39 @@ Encrypted notes, Elasticsearch search, billing. The product and the five check l
 ## What I know is still wrong
 - **Events can be lost on a crash** between storing a message and writing its event (no outbox
   for events). The message is safe, but a live client would not hear about it until a refresh.
-- **seq order vs. publish order across copies:** two copies can publish seq 11 and 10 out of
-  order; a live socket that already sent 11 drops 10. Replay from `after` would recover it, the
-  live socket does not. A per-socket short reorder buffer would fix it.
+- **seq order vs. publish order across copies (design limitation, not an observed failure):** two
+  copies can publish seq 11 and 10 out of order; a live socket that already sent 11 drops 10.
+  Replay from `after` would recover it, the live socket does not. A per-socket short reorder
+  buffer would fix it. It is not fixed.
 - Roles are frozen into the session at login; a role change needs a new login.
 - No CSRF token: we rely on SameSite=Lax and JSON-only bodies.
 - The send loop polls MongoDB every 500 ms when idle (plus a local kick on enqueue). Fine at this
   scale, wasteful at large scale; a change stream or Redis signal would be better.
+
+## Assessment environment and final validation
+- Development machine: Windows 11. The checker kills server copies with `process.kill(-pid)`
+  (a process group), which Windows does not support, and the local WSL distro has no Node. So
+  `check:full` was run in a Linux `node:22` container on a copy of the repository.
+- First full run: **73.7 / 75**. In that run MongoDB, Redis and Pigeon were reached through a
+  port forwarder inside the container. It lost `ack_speed` (p95 3,608 ms) and 0.33 of
+  `socket_live` (5 of 6 frames within 5 s).
+- Second full run, with direct connections to MongoDB, Redis and Pigeon through
+  `host.docker.internal` and only the Mock IdP port 4020 forwarded: **75 / 75**
+  (level 1 24/24, level 2 14/14, level 3 22/22, level 5 15/15; `ack_speed` p95 134 ms).
+  `CHECK_REPORT.json` is that run's report, as the checker wrote it.
+- No application code or test logic changed between the two runs.
+- The WebSocket ordering risk above was not reproduced in the final run; it remains a known
+  design limitation, not a fixed one.
+
+## Browser smoke test (after the check runs)
+- A manual run in Chromium as `u_ben` found that **opening a conversation blanked the app**: the
+  `ThreadView` effect `useEffect(() => end.current?.scrollIntoView(...))` returned the value of
+  `scrollIntoView`, which this Chromium returns as a Promise; React treated it as a cleanup
+  function and threw `destroy is not a function`. Fixed by giving the effect a block body
+  (`scaffold/web/src/App.tsx`).
+- This is the only code change made after the 75/75 run. It is frontend-only; the checker never
+  loads the React app, so `CHECK_REPORT.json` was not re-generated.
+- After the fix, in the UI: login through the IdP, inbox list, open thread, claim ("held by you"),
+  reply (shown as queued then **delivered**, sent to Pigeon exactly once), close, reopen, and a
+  new inbound message appearing without a refresh all worked. A message sent to `ws_globex` at
+  the same time did not appear for the `ws_acme` user, and `ws_globex` API calls returned 403.
