@@ -77,9 +77,26 @@ Encrypted notes, Elasticsearch search, billing. The product and the five check l
   `scrollIntoView`, which this Chromium returns as a Promise; React treated it as a cleanup
   function and threw `destroy is not a function`. Fixed by giving the effect a block body
   (`scaffold/web/src/App.tsx`).
-- This is the only code change made after the 75/75 run. It is frontend-only; the checker never
-  loads the React app, so `CHECK_REPORT.json` was not re-generated.
+- This fix is one of two code changes made after the 75/75 run; the other is the UI polish below.
+  Both are frontend-only (`scaffold/web/src`); no server, harness, config or dependency file
+  changed. The checker never loads the React app, so `CHECK_REPORT.json` was not re-generated.
 - After the fix, in the UI: login through the IdP, inbox list, open thread, claim ("held by you"),
   reply (shown as queued then **delivered**, sent to Pigeon exactly once), close, reopen, and a
   new inbound message appearing without a refresh all worked. A message sent to `ws_globex` at
   the same time did not appear for the `ws_acme` user, and `ws_globex` API calls returned 403.
+
+## UI polish (after the check runs)
+- Visual pass on the React app, in `scaffold/web/src/app.css` and `App.tsx` only: light/dark design
+  tokens (following the OS setting), list rows with avatars and status pills, a thread header with
+  distinct primary/secondary/subtle buttons, message bubbles with the server-reported delivery
+  status, a framed composer with a keyboard hint, and a top bar with workspace selector, user
+  identity and a Live/Reconnecting label.
+- Markup and styling only: every handler, hook, effect and API call is unchanged. No new
+  dependencies, no external fonts.
+- Contacts have no names (only phone numbers), so they get a neutral icon rather than invented
+  initials; other agents are shown by their id.
+- Re-tested in the browser in light and dark at 1280, 640 and 375 px: login, workspace switching,
+  claim/release, reply with Shift+Enter and Enter (statuses matched Pigeon, including one genuine
+  `failed`), close/reopen, live updates and workspace isolation; no console errors.
+- Not done: on narrow screens the list and thread are still stacked (no list/thread switching),
+  there is no loading skeleton, and phone numbers are shown unformatted.
